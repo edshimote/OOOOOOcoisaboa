@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chat | Lumié Beauty School</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    .dm-bubble {
+      background: rgba(154,255,0,.09);
+      border: 1px solid rgba(154,255,0,.22);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: .83rem;
+      margin-top: 4px;
+    }
+    .dm-label {
+      font-size: .68rem; color: var(--mint);
+      font-weight: 700; margin-bottom: 2px;
+    }
+    .member-id-badge {
+      font-size: .68rem; color: var(--muted);
+      background: rgba(255,255,255,.05);
+      border: 1px solid rgba(255,255,255,.1);
+      border-radius: 6px; padding: 2px 8px; margin-top: 4px;
+    }
+    .member-id-badge b { color: var(--green); font-family: monospace; }
+  </style>
+</head>
+<body class="dash-body">
+  <div class="noise"></div>
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="index.html"><span class="logo-mark">L</span><b>Lumié Beauty School</b></a>
+    <a href="dashboard.html">Visão geral</a>
+    <a href="dashboard.html#profilePanel">Perfil</a>
+    <a href="dashboard.html#onboarding">Diagnóstico</a>
+    <a href="dashboard.html#courseArea">Minha rota</a>
+    <a href="dashboard.html#courseArea">Módulos</a>
+    <a class="active" href="chat.html">Chat</a>
+    <button class="btn ghost" id="logout">Sair</button>
+  </aside>
+
+  <main class="dash-main">
+    <button class="mobile-dash-menu" id="dashMenu">☰</button>
+
+    <section class="chat-header reveal">
+      <div>
+        <h1>Chat</h1>
+        <p class="subtitle">Converse com outros alunos ou peça ajuda ao suporte.</p>
+      </div>
+      <div style="text-align:right">
+        <div id="chatUserName" style="font-weight:700"></div>
+        <div id="chatUserRole" style="font-size:.78rem;color:var(--muted)"></div>
+        <div class="member-id-badge">ID: <b id="chatMemberId">—</b></div>
+      </div>
+    </section>
+
+    <div class="chat-tabs reveal">
+      <button class="chat-tab active" data-channel="community">
+        <span>💬</span> Comunidade
+        <small>Todos os alunos</small>
+      </button>
+      <button class="chat-tab" data-channel="support">
+        <span>🎧</span> Suporte
+        <small>Tire suas dúvidas</small>
+      </button>
+    </div>
+
+    <!-- Canal: Comunidade -->
+    <div class="chat-container reveal" id="channelCommunity">
+      <div class="chat-messages" id="msgsCommunity">
+        <div class="chat-loading">Conectando ao chat...</div>
+      </div>
+      <div class="chat-input-bar">
+        <input type="text" id="inputCommunity" placeholder="Escreva uma mensagem..." maxlength="500" autocomplete="off" />
+        <button class="chat-send-btn" id="sendCommunity">Enviar</button>
+      </div>
+    </div>
+
+    <!-- Canal: Suporte privado -->
+    <div class="chat-container reveal hidden" id="channelSupport">
+      <div class="chat-rules">
+        <b>🎧 Suporte privado:</b> Esta conversa é só entre você e o time Lumié.
+        <br><small style="opacity:.7">Sua chave de membro identifica você na fila de suporte.</small>
+      </div>
+      <div class="chat-messages" id="msgsSupport">
+        <div class="chat-loading">Conectando ao suporte...</div>
+      </div>
+      <div class="chat-input-bar">
+        <input type="text" id="inputSupport" placeholder="Descreva sua dúvida..." maxlength="500" autocomplete="off" />
+        <button class="chat-send-btn" id="sendSupport">Enviar</button>
+      </div>
+    </div>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, push, onChildAdded, query, limitToLast }
+      from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyAWiyw0YjrnMcPksgR4naFsMYxWnETVm5w",
+      authDomain: "brutalsimmoggado.firebaseapp.com",
+      databaseURL: "https://brutalsimmoggado-default-rtdb.firebaseio.com",
+      projectId: "brutalsimmoggado",
+      storageBucket: "brutalsimmoggado.firebasestorage.app",
+      messagingSenderId: "158161436364",
+      appId: "1:158161436364:web:03d05decab6c7809624c69",
+      measurementId: "G-P04GY22TH6"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db  = getDatabase(app);
+
+    // ── Auth ──────────────────────────────────────────────────────────────────
+    const readJson = (k, fb) => { try { const r = localStorage.getItem(k); return r ? JSON.parse(r) : fb; } catch { return fb; } };
+    const user = readJson('lm_user', null);
+    if (!user || !user.active) { location.href = 'index.html'; }
+
+    const ADM_EMAIL = 'suporte@lumie.com';
+    const isAdm = (user?.email || '').toLowerCase() === ADM_EMAIL;
+    const memberId = user?.key || '—';
+
+    // Mesmo algoritmo do adm.html
+    function dmChannel(email) {
+      return 'dm_' + btoa(email).replace(/[^a-zA-Z0-9]/g, '');
+    }
+
+    document.getElementById('chatUserName').textContent = user?.name || 'Aluno';
+    document.getElementById('chatUserRole').textContent = isAdm ? '⭐ ADM' : 'Membro';
+    document.getElementById('chatMemberId').textContent = memberId;
+
+    document.getElementById('logout')?.addEventListener('click', () => {
+      localStorage.removeItem('lm_user');
+      location.href = 'index.html';
+    });
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
+    const escapeHtml = str => String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    const formatTime = ts => ts ? new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+
+    // ── Render mensagem comunidade ────────────────────────────────────────────
+    function renderCommunityMsg(container, msg) {
+      container.querySelectorAll('.chat-loading').forEach(el => el.remove());
+      const isMine = msg.email === user.email;
+      const div = document.createElement('div');
+      div.className = `chat-msg ${isMine ? 'mine' : 'theirs'} ${msg.isAdm ? 'adm-msg' : ''}`;
+      div.innerHTML = `
+        <div class="msg-meta">
+          <b>${escapeHtml(msg.name)}${msg.isAdm ? ' <span class="adm-badge">ADM</span>' : ''}</b>
+          <span>${formatTime(msg.ts)}</span>
+        </div>
+        <div class="msg-bubble">${escapeHtml(msg.text)}</div>
+      `;
+      container.appendChild(div);
+      container.scrollTop = container.scrollHeight;
+    }
+
+    // ── Render mensagem de suporte (formato DM do adm.html) ───────────────────
+    function renderSupportMsg(container, msg) {
+      container.querySelectorAll('.chat-loading').forEach(el => el.remove());
+      // fromEmail = quem enviou; se for ADM é resposta, senão é o aluno
+      const fromAdm = (msg.fromEmail || '').toLowerCase() === ADM_EMAIL;
+      const isMine  = fromAdm ? false : true; // aluno vê as próprias mensagens à direita
+      // Se o próprio ADM abrir o chat.html (raro), inverte
+      const mineFlag = isAdm ? fromAdm : !fromAdm;
+      const div = document.createElement('div');
+      div.className = `chat-msg ${mineFlag ? 'mine' : 'theirs'} ${fromAdm ? 'adm-msg' : ''}`;
+      div.innerHTML = `
+        <div class="msg-meta">
+          <b>${escapeHtml(msg.fromName || '?')}${fromAdm ? ' <span class="adm-badge">ADM</span>' : ''}</b>
+          <span>${formatTime(msg.ts)}</span>
+        </div>
+        ${fromAdm ? '<div class="dm-label">✉️ Suporte Lumié</div>' : ''}
+        <div class="${fromAdm ? 'dm-bubble' : 'msg-bubble'}">${escapeHtml(msg.text)}</div>
+      `;
+      container.appendChild(div);
+      container.scrollTop = container.scrollHeight;
+    }
+
+    // ── Canal Comunidade ──────────────────────────────────────────────────────
+    (function initCommunity() {
+      const container = document.getElementById('msgsCommunity');
+      const input     = document.getElementById('inputCommunity');
+      const sendBtn   = document.getElementById('sendCommunity');
+
+      const msgsRef = query(ref(db, 'chat/community'), limitToLast(100));
+      onChildAdded(msgsRef, snap => { const m = snap.val(); if (m) renderCommunityMsg(container, m); });
+
+      const send = async () => {
+        const text = input.value.trim();
+        if (!text) return;
+        input.value = '';
+        input.disabled = sendBtn.disabled = true;
+        try {
+          await push(ref(db, 'chat/community'), {
+            name: user.name, email: user.email, text,
+            isAdm: isAdm || false, ts: Date.now()
+          });
+        } catch(e) { alert('Erro ao enviar. Verifique sua conexão.'); }
+        finally { input.disabled = sendBtn.disabled = false; input.focus(); }
+      };
+      sendBtn.addEventListener('click', send);
+      input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+    })();
+
+    // ── Suporte privado (mesmo canal chat/dms/ do adm.html) ───────────────────
+    let supportInited = false;
+    function initSupport() {
+      if (supportInited) return;
+      supportInited = true;
+
+      const container = document.getElementById('msgsSupport');
+      const input     = document.getElementById('inputSupport');
+      const sendBtn   = document.getElementById('sendSupport');
+
+      // Canal do aluno logado (ou se ADM, não faz sentido usar esse chat — redireciona para adm.html)
+      if (isAdm) {
+        container.innerHTML = '<div class="chat-loading" style="color:var(--mint)">Você é ADM — use o <a href="adm.html" style="color:var(--mint);text-decoration:underline">Painel ADM</a> para responder alunos.</div>';
+        input.disabled = sendBtn.disabled = true;
+        return;
+      }
+
+      const ch = dmChannel(user.email);
+      const msgsRef = query(ref(db, `chat/dms/${ch}`), limitToLast(100));
+      onChildAdded(msgsRef, snap => { const m = snap.val(); if (m) renderSupportMsg(container, m); });
+
+      const send = async () => {
+        const text = input.value.trim();
+        if (!text) return;
+        input.value = '';
+        input.disabled = sendBtn.disabled = true;
+        try {
+          await push(ref(db, `chat/dms/${ch}`), {
+            fromName:  user.name,
+            fromEmail: user.email,
+            toEmail:   ADM_EMAIL,
+            toName:    'Suporte Lumié',
+            memberId:  memberId,
+            text,
+            ts: Date.now()
+          });
+        } catch(e) { alert('Erro ao enviar. Verifique sua conexão.'); }
+        finally { input.disabled = sendBtn.disabled = false; input.focus(); }
+      };
+      sendBtn.addEventListener('click', send);
+      input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+    }
+
+    // ── Tabs ──────────────────────────────────────────────────────────────────
+    document.querySelectorAll('.chat-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.chat-tab').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        const ch = tab.dataset.channel;
+        document.getElementById('channelCommunity').classList.toggle('hidden', ch !== 'community');
+        document.getElementById('channelSupport').classList.toggle('hidden',   ch !== 'support');
+        if (ch === 'support') initSupport();
+      });
+    });
+
+    // ── Mobile menu ───────────────────────────────────────────────────────────
+    document.getElementById('dashMenu')?.addEventListener('click', () =>
+      document.getElementById('sidebar')?.classList.toggle('open'));
+
+    // ── Reveal ────────────────────────────────────────────────────────────────
+    if ('IntersectionObserver' in window) {
+      const obs = new IntersectionObserver(entries =>
+        entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('show'); }), { threshold: .1 });
+      document.querySelectorAll('.reveal').forEach(el => obs.observe(el));
+    } else {
+      document.querySelectorAll('.reveal').forEach(el => el.classList.add('show'));
+    }
+  </script>
+</body>
+</html>
